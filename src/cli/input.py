@@ -65,9 +65,25 @@ def add_date_args(parser: argparse.ArgumentParser, *, default_months_back: int |
 
 
 def parse_tickers(tickers_arg: str | None) -> list[str]:
+    """한글 종목명을 받아 6자리 종목코드 리스트로 변환"""
     if not tickers_arg:
         return []
-    return [ticker.strip() for ticker in tickers_arg.split(",") if ticker.strip()]
+    names = [name.strip() for name in tickers_arg.split(",") if name.strip()]
+    if not names:
+        return []
+
+    from src.tools.kr_name_lookup import resolve_tickers_interactive
+    print("\n종목 정보를 불러오는 중...")
+    resolved = resolve_tickers_interactive(names)
+    codes = [code for code, market in resolved]
+
+    # 시장 정보를 kr_api에 등록
+    from src.tools.kr_api import register_ticker_market
+    for (code, market), name in zip(resolved, names):
+        register_ticker_market(code, market)
+
+    print(f"분석 종목: {', '.join(codes)}\n")
+    return codes
 
 
 def select_analysts(flags: dict | None = None) -> list[str]:

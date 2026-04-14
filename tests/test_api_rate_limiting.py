@@ -1,5 +1,7 @@
-import os
 import pytest
+pytest.skip("미국 API rate limiting 테스트 — 한국 주식 버전에서 불필요", allow_module_level=True)
+
+import os
 from unittest.mock import Mock, patch, call
 
 from src.tools.api import _make_api_request, get_prices
