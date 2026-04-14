@@ -136,6 +136,57 @@ def _render_analysis_result(result: dict, codes: list[str]):
         st.dataframe(pd.DataFrame(dec_rows), use_container_width=True, hide_index=True)
 
 
+@st.cache_data(ttl=3600)
+def _fetch_prices(code: str, market: str, start: str, end: str) -> pd.DataFrame:
+    """주가 데이터 조회 (1시간 캐시)"""
+    import src.tools.kr_api as kr_api
+    kr_api.register_ticker_market(code, market)
+    return kr_api.get_price_data(code, start, end)
+
+
+@st.cache_data(ttl=3600)
+def _fetch_metrics(code: str, market: str, end: str) -> dict:
+    """재무지표 조회 (1시간 캐시)"""
+    import src.tools.kr_api as kr_api
+    kr_api.register_ticker_market(code, market)
+    metrics_list = kr_api.get_financial_metrics(code, end)
+    if not metrics_list:
+        return {}
+    m = metrics_list[0]
+    return {
+        "시가총액(조)": round(m.market_cap / 1e12, 1) if m.market_cap else None,
+        "PER": round(m.price_to_earnings_ratio, 2) if m.price_to_earnings_ratio else None,
+        "PBR": round(m.price_to_book_ratio, 2) if m.price_to_book_ratio else None,
+        "영업이익률": f"{m.operating_margin:.1%}" if m.operating_margin else None,
+        "ROE": f"{m.return_on_equity:.1%}" if m.return_on_equity else None,
+        "부채비율": round(m.debt_to_equity, 1) if m.debt_to_equity else None,
+    }
+
+
+@st.cache_data(ttl=3600)
+def _fetch_line_items(code: str, market: str, end: str) -> pd.DataFrame:
+    """재무제표 라인아이템 조회 (1시간 캐시)"""
+    import src.tools.kr_api as kr_api
+    kr_api.register_ticker_market(code, market)
+    items = kr_api.search_line_items(
+        code,
+        ["Total Revenue", "Operating Income", "Net Income"],
+        end,
+        limit=5,
+    )
+    if not items:
+        return pd.DataFrame()
+    rows = []
+    for item in items:
+        rows.append({
+            "기간": item.report_period,
+            "매출": getattr(item, "Total Revenue", None),
+            "영업이익": getattr(item, "Operating Income", None),
+            "순이익": getattr(item, "Net Income", None),
+        })
+    return pd.DataFrame(rows)
+
+
 tab1, tab2 = st.tabs(["🔍 AI 분석", "📊 데이터 대시보드"])
 
 with tab1:
@@ -256,4 +307,97 @@ with tab1:
         st.info("사이드바에서 종목과 애널리스트를 선택한 후 '분석 시작'을 누르세요.")
 
 with tab2:
-    st.write("탭 2 준비 중")
+    st.subheader("종목 입력")
+    dash_input = st.text_input(
+        "비교할 종목 (쉼표 구분, 최대 5개)",
+        value="삼성전자,SK하이닉스",
+        key="dashboard_tickers",
+    )
+    col_start, col_end, col_btn = st.columns([2, 2, 1])
+    with col_start:
+        dash_start = st.date_input("시작일", value=datetime.now() - timedelta(days=180), key="dash_start")
+    with col_end:
+        dash_end = st.date_input("종료일", value=datetime.now(), key="dash_end")
+    with col_btn:
+        st.write("")
+        st.write("")
+        dash_run = st.button("📊 조회", use_container_width=True)
+
+    if dash_run:
+        names = [n.strip() for n in dash_input.split(",") if n.strip()][:5]
+        stock_list = _get_stock_list()
+        codes, errors = resolve_names_to_codes(names)
+
+        if errors:
+            for e in errors:
+                st.error(e)
+            st.stop()
+
+        # 주가 차트
+        st.subheader("📈 주가 차트")
+        fig = go.Figure()
+        for code in codes:
+            market = next((m for _, (c, m) in stock_list.items() if c == code), "KOSPI")
+            name = next((n for n, (c, _) in stock_list.items() if c == code), code)
+            df_price = _fetch_prices(code, market, str(dash_start), str(dash_end))
+            if not df_price.empty:
+                fig.add_trace(go.Scatter(
+                    x=df_price.index,
+                    y=df_price["close"],
+                    mode="lines",
+                    name=name,
+                ))
+        fig.update_layout(
+            xaxis_title="날짜",
+            yaxis_title="종가 (KRW)",
+            hovermode="x unified",
+            height=400,
+        )
+        st.plotly_chart(fig, use_container_width=True)
+
+        # 재무지표 비교 테이블
+        st.subheader("📋 재무지표 비교")
+        metrics_rows = {}
+        for code in codes:
+            market = next((m for _, (c, m) in stock_list.items() if c == code), "KOSPI")
+            name = next((n for n, (c, _) in stock_list.items() if c == code), code)
+            metrics_rows[name] = _fetch_metrics(code, market, str(dash_end))
+
+        if metrics_rows:
+            df_metrics = pd.DataFrame(metrics_rows).T
+            st.dataframe(df_metrics, use_container_width=True)
+
+        st.session_state["dashboard_codes"] = codes
+        st.session_state["dashboard_stock_list"] = stock_list
+        st.session_state["dashboard_end"] = str(dash_end)
+
+        # 재무제표 추이 (Task 5)
+        st.subheader("📊 재무제표 추이")
+        if len(codes) > 0:
+            selected_code = st.selectbox(
+                "종목 선택",
+                options=codes,
+                format_func=lambda c: next((n for n, (cd, _) in stock_list.items() if cd == c), c),
+                key="lineitem_selectbox",
+            )
+            sel_market = next((m for _, (c, m) in stock_list.items() if c == selected_code), "KOSPI")
+            df_li = _fetch_line_items(selected_code, sel_market, str(dash_end))
+
+            if not df_li.empty:
+                fig2 = go.Figure()
+                for col in ["매출", "영업이익", "순이익"]:
+                    if col in df_li.columns and df_li[col].notna().any():
+                        fig2.add_trace(go.Bar(
+                            x=df_li["기간"],
+                            y=df_li[col],
+                            name=col,
+                        ))
+                fig2.update_layout(
+                    barmode="group",
+                    xaxis_title="기간",
+                    yaxis_title="금액 (KRW)",
+                    height=350,
+                )
+                st.plotly_chart(fig2, use_container_width=True)
+            else:
+                st.info("재무제표 데이터를 불러올 수 없습니다.")
