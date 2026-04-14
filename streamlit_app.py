@@ -178,11 +178,12 @@ def _fetch_line_items(code: str, market: str, end: str) -> pd.DataFrame:
         return pd.DataFrame()
     rows = []
     for item in items:
+        extra = item.__pydantic_extra__ or {}
         rows.append({
             "기간": item.report_period,
-            "매출": getattr(item, "Total Revenue", None),
-            "영업이익": getattr(item, "Operating Income", None),
-            "순이익": getattr(item, "Net Income", None),
+            "매출": extra.get("Total Revenue"),
+            "영업이익": extra.get("Operating Income"),
+            "순이익": extra.get("Net Income"),
         })
     return pd.DataFrame(rows)
 
@@ -371,33 +372,38 @@ with tab2:
         st.session_state["dashboard_stock_list"] = stock_list
         st.session_state["dashboard_end"] = str(dash_end)
 
-        # 재무제표 추이 (Task 5)
-        st.subheader("📊 재무제표 추이")
-        if len(codes) > 0:
-            selected_code = st.selectbox(
-                "종목 선택",
-                options=codes,
-                format_func=lambda c: next((n for n, (cd, _) in stock_list.items() if cd == c), c),
-                key="lineitem_selectbox",
-            )
-            sel_market = next((m for _, (c, m) in stock_list.items() if c == selected_code), "KOSPI")
-            df_li = _fetch_line_items(selected_code, sel_market, str(dash_end))
+# 재무제표 추이 (selectbox가 바뀔 때도 re-render)
+if "dashboard_codes" in st.session_state:
+    st.subheader("📊 재무제표 추이")
+    dash_codes = st.session_state["dashboard_codes"]
+    dash_sl = st.session_state["dashboard_stock_list"]
+    dash_end_str = st.session_state["dashboard_end"]
 
-            if not df_li.empty:
-                fig2 = go.Figure()
-                for col in ["매출", "영업이익", "순이익"]:
-                    if col in df_li.columns and df_li[col].notna().any():
-                        fig2.add_trace(go.Bar(
-                            x=df_li["기간"],
-                            y=df_li[col],
-                            name=col,
-                        ))
-                fig2.update_layout(
-                    barmode="group",
-                    xaxis_title="기간",
-                    yaxis_title="금액 (KRW)",
-                    height=350,
-                )
-                st.plotly_chart(fig2, use_container_width=True)
-            else:
-                st.info("재무제표 데이터를 불러올 수 없습니다.")
+    if dash_codes:
+        selected_code = st.selectbox(
+            "종목 선택",
+            options=dash_codes,
+            format_func=lambda c: next((n for n, (cd, _) in dash_sl.items() if cd == c), c),
+            key="lineitem_selectbox",
+        )
+        sel_market = next((m for _, (c, m) in dash_sl.items() if c == selected_code), "KOSPI")
+        df_li = _fetch_line_items(selected_code, sel_market, dash_end_str)
+
+        if not df_li.empty:
+            fig2 = go.Figure()
+            for col in ["매출", "영업이익", "순이익"]:
+                if col in df_li.columns and df_li[col].notna().any():
+                    fig2.add_trace(go.Bar(
+                        x=df_li["기간"],
+                        y=df_li[col],
+                        name=col,
+                    ))
+            fig2.update_layout(
+                barmode="group",
+                xaxis_title="기간",
+                yaxis_title="금액 (KRW)",
+                height=350,
+            )
+            st.plotly_chart(fig2, use_container_width=True)
+        else:
+            st.info("재무제표 데이터를 불러올 수 없습니다.")
