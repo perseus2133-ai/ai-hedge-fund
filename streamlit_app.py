@@ -120,7 +120,9 @@ def _render_analysis_result(result: dict, codes: list[str]):
                 st.markdown(str(reasoning))
 
     # 포트폴리오 결정
-    if decisions:
+    if decisions is None:
+        st.warning("⚠️ LLM이 유효한 포트폴리오 결정을 반환하지 않았습니다.")
+    elif decisions:
         st.subheader("💼 포트폴리오 결정")
         dec_rows = []
         for ticker, dec in decisions.items():
@@ -198,8 +200,27 @@ with tab1:
 
         portfolio = {
             "cash": float(initial_cash),
-            "stock": {code: 0 for code in codes},
+            "margin_requirement": 0.0,
+            "margin_used": 0.0,
+            "positions": {
+                code: {
+                    "long": 0,
+                    "short": 0,
+                    "long_cost_basis": 0.0,
+                    "short_cost_basis": 0.0,
+                    "short_margin_used": 0.0,
+                }
+                for code in codes
+            },
+            "realized_gains": {
+                code: {"long": 0.0, "short": 0.0}
+                for code in codes
+            },
         }
+
+        if not selected_analysts:
+            st.error("애널리스트를 1명 이상 선택하세요.")
+            st.stop()
 
         with st.status("분석 중...", expanded=True) as status:
             st.write(f"종목: {', '.join(codes)}")
