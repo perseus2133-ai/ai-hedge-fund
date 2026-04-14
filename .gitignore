@@ -26,6 +26,7 @@ ENV/
 
 # Environment Variables
 .env
+.streamlit/secrets.toml
 
 # IDE
 .idea/
@@ -45,6 +46,7 @@ Thumbs.db
 
 # Txt files
 *.txt
+!requirements.txt
 
 # PDF files
 *.pdf
