@@ -9,7 +9,7 @@
 
 - 단일 `streamlit_app.py` 진입점
 - 탭 2개: AI 분석 / 데이터 대시보드
-- LLM: Gemini 고정 (API 키는 Streamlit Secrets)
+- LLM: Gemini 2.5 Flash 고정 (`gemini-2.5-flash`, API 키는 Streamlit Secrets)
 - 배포: Streamlit Cloud (public repo, viewer 제한으로 비공개 운영)
 - 기존 `src/` 코드 그대로 재사용 — 새 코드 최소화
 
@@ -77,7 +77,7 @@ import os
 os.environ["GEMINI_API_KEY"] = st.secrets["GEMINI_API_KEY"]
 ```
 
-`src/main.py`의 `run_hedge_fund()` 함수 직접 호출.
+`src/main.py`의 `run_hedge_fund()` 함수 직접 호출. 모델명 `gemini-2.5-flash`, provider `Google` 고정으로 전달.
 
 ---
 
